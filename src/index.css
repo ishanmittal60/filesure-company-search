@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Architectural light surfaces (zero glossy SaaS gradients) */
+  --color-canvas: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f1f3f6;
+  --color-surface-hover: #f7f9fb;
+
+  /* Crisp hairlines */
+  --color-line: #e1e5eb;
+  --color-line-strong: #c7cfd9;
+
+  /* Institutional navy/slate ink hierarchy */
+  --color-ink: #0a192f;
+  --color-ink-secondary: #2c3e55;
+  --color-ink-muted: #55657a;
+  --color-ink-subtle: #7c8b9e;
+
+  /* Restrained institutional blue accent */
+  --color-accent: #164096;
+  --color-accent-hover: #102f70;
+  --color-accent-soft: #edf2fa;
+  --color-accent-border: #bfd0ec;
+
+  /* Muted semantic colors (used sparingly for dots/rules, not pastel blocks) */
+  --color-status-active-bg: #f0fdf7;
+  --color-status-active-text: #065f46;
+  --color-status-active-border: #b7e4cf;
+
+  --color-status-amalgamated-bg: #f1f5fc;
+  --color-status-amalgamated-text: #164096;
+  --color-status-amalgamated-border: #c3d3ec;
+
+  --color-status-strike-bg: #fdf2f2;
+  --color-status-strike-text: #991b1b;
+  --color-status-strike-border: #efc4c4;
+
+  --color-status-liquidation-bg: #fdf8ee;
+  --color-status-liquidation-text: #92400e;
+  --color-status-liquidation-border: #ebd4a2;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
