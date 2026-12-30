@@ -77,6 +77,7 @@ export interface MatchMeta {
   alsoMatchedState: boolean;
   alsoMatchedYear: boolean;
   suffixMismatch?: boolean;
+  matchedChars?: string[];
   cinRange?: [number, number];
 }
 

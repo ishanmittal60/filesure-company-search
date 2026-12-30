@@ -29,12 +29,32 @@ export function MatchBadge({ meta }: MatchBadgeProps) {
   }
 
   if (meta.primaryField === 'old_name') {
+    const charNote =
+      meta.matchedChars && meta.matchedChars.length > 0
+        ? `chars: ${meta.matchedChars.join(', ')}`
+        : '';
+    const extra = isFuzzy ? correctionDetail : charNote;
     return (
       <span
         className="inline-flex items-center whitespace-nowrap border-l-2 border-amber-700 pl-1.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-amber-900"
-        title={isFuzzy ? `Fuzzy previous name match (${correctionDetail})` : 'Matched recorded former company name'}
+        title={extra ? `Previous name match (${extra})` : 'Matched recorded former company name'}
       >
-        {isFuzzy ? `Previous name match (${correctionDetail})` : 'Previous name match'}
+        {extra ? `Previous name match (${extra})` : 'Previous name match'}
+      </span>
+    );
+  }
+
+  if (meta.matchedChars && meta.matchedChars.length > 0) {
+    const charList = meta.matchedChars.join(', ');
+    return (
+      <span
+        className="inline-flex items-center gap-1 whitespace-nowrap border-l-2 border-accent pl-1.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-accent"
+        title={`Character-based fuzzy match containing: ${charList}`}
+      >
+        <span>Fuzzy company name match</span>
+        <span className="font-mono text-[10px] font-normal normal-case tracking-normal text-ink-muted">
+          (chars: {charList})
+        </span>
       </span>
     );
   }

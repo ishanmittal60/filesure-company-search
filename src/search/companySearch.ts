@@ -11,4 +11,5 @@ export {
 } from './normalize';
 export { findClosestCins, matchCin } from './cin';
 export { damerauLevenshtein, matchSingleToken } from './similarity';
+export { isSubsequence, scoreCharacterMatch } from './characterMatch';
 export { buildSuggestions } from './suggestions';

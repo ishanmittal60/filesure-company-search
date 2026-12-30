@@ -395,4 +395,71 @@ describe('Company Search Engine (Deterministic + Fuse.js)', () => {
     expect(loSecondary).toBeDefined();
     expect(loFirstStarts!.score).toBeGreaterThan(loSecondary!.score);
   });
+
+  it('supports character-based fuzzy fallback (ran, arn, rao, nlf) strictly below exact/substring matches', () => {
+    const charCases: Array<[string, string]> = [
+      ['ran', 'Aarohan'],
+      ['arn', 'Aarohan'],
+      ['rao', 'Aarohan'],
+      ['aarohn', 'Aarohan'],
+      ['chandka', 'Chandika Textiles Private Limited'],
+      ['nilgirca', 'Nilgirica Foods Limited'],
+      ['nlf', 'Nilgirica Foods Limited'],
+    ];
+
+    for (const [query, expected] of charCases) {
+      const res = searchCompanies(dataset, query, DEFAULT_FILTERS);
+      expect(
+        res.results.some((r) => r.company.name.toLowerCase().includes(expected.toLowerCase())),
+        `Expected "${expected}" for "${query}"`
+      ).toBe(true);
+    }
+
+    // "ran": prefix ("Rangoliya") > substring ("Indrayani"/"Tarangini") > character-based ("Aarohan")
+    const ran = searchCompanies(dataset, 'ran', DEFAULT_FILTERS);
+    const rangoliya = ran.results.find((r) => r.company.name.startsWith('Rangoliya'));
+    const tarangini = ran.results.find((r) => r.company.name.startsWith('Tarangini'));
+    const aarohan = ran.results.find((r) => r.company.name.startsWith('Aarohan'));
+    expect(rangoliya).toBeDefined();
+    expect(tarangini).toBeDefined();
+    expect(aarohan).toBeDefined();
+    expect(aarohan!.matchMeta.matchedChars).toEqual(['r', 'a', 'n']);
+    expect(rangoliya!.score).toBeGreaterThan(tarangini!.score);
+    expect(tarangini!.score).toBeGreaterThan(aarohan!.score);
+
+    // 2-char character-based fallback (e.g. "rh" has no substring match in CSV)
+    const rh = searchCompanies(dataset, 'rh', DEFAULT_FILTERS);
+    expect(rh.results.length).toBeGreaterThan(0);
+    expect(rh.results.some((r) => r.company.name.startsWith('Aarohan'))).toBe(true);
+    expect(rh.results.some((r) => r.company.name.startsWith('Orchidale'))).toBe(true);
+    expect(rh.results[0].matchMeta.matchedChars).toEqual(['r', 'h']);
+    // Ordered "r..h" inside brand word ("Aarohan" / "Orchidale") outranks cross-word match
+    const aarohanRh = rh.results.find((r) => r.company.name.startsWith('Aarohan'))!;
+    const crossWordRh = rh.results.find(
+      (r) =>
+        !r.company.coreTokens[0].includes('r') || !r.company.coreTokens[0].includes('h')
+    );
+    if (crossWordRh) {
+      expect(aarohanRh.score).toBeGreaterThan(crossWordRh.score);
+    }
+
+    // Repeated char frequency check: "rr" only matches names with at least two 'r's
+    const rr = searchCompanies(dataset, 'rr', DEFAULT_FILTERS);
+    expect(rr.results.length).toBeGreaterThan(0);
+    expect(
+      rr.results.every(
+        (r) =>
+          (r.company.compactCoreName.match(/r/g)?.length ?? 0) >= 2 ||
+          (r.company.compactCoreOldName.match(/r/g)?.length ?? 0) >= 2
+      )
+    ).toBe(true);
+
+    // Unrelated multi-word and gibberish queries must not leak false positives
+    for (const unrelated of ['xyzqwertyabc', 'Google', 'Zomato', 'Tata Motors', 'Infosys', 'HDFC Bank', 'Reliance Industries']) {
+      expect(
+        searchCompanies(dataset, unrelated, DEFAULT_FILTERS).results,
+        `Expected 0 hits for unrelated "${unrelated}"`
+      ).toHaveLength(0);
+    }
+  });
 });

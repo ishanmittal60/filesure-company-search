@@ -11,6 +11,7 @@ import type {
   SortOption,
   TypoCorrection,
 } from '../data/types';
+import { scoreCharacterMatch } from './characterMatch';
 import { matchCin } from './cin';
 import {
   analyzeQuery,
@@ -785,18 +786,78 @@ export function searchCompanies(
         }
       }
     }
+
+    // Stage 4: Character-based fuzzy matching (order-independent frequency + subsequence scoring).
+    // Runs when no exact/prefix/CIN match exists AND either:
+    //   (a) Stages 1-3 returned 0 hits (e.g. "arn", "rao", "nlf"), OR
+    //   (b) Short query (3-5 chars) only hit substrings so strong char-based matches (e.g. "ran" -> "Aarohan")
+    //       still appear strictly BELOW substring matches.
+    const maxCurrentScore =
+      resultMap.size > 0 ? Math.max(...Array.from(resultMap.values()).map((c) => c.score)) : 0;
+    const hasExactNameOrCin = maxCurrentScore >= 650;
+    const shouldRunCharMatch =
+      !isBareYear &&
+      !query.isCinLike &&
+      query.cinFragments.length === 0 &&
+      query.compactCore.length >= 2 &&
+      !hasExactNameOrCin &&
+      (resultMap.size === 0 || query.compactCore.length <= 4);
+
+    if (shouldRunCharMatch) {
+      for (const company of dataset.companies) {
+        // Never downgrade a company that already matched at a stronger tier (exact/substring/Fuse)
+        if (resultMap.has(company)) continue;
+
+        const curChar = scoreCharacterMatch(query.compactCore, company, true);
+        if (curChar) {
+          upsertBest({
+            company,
+            score: curChar.score,
+            matchMeta: {
+              primaryField: 'name',
+              matchKind: 'fuzzy',
+              matchedTerms: [],
+              corrections: [],
+              alsoMatchedState: false,
+              alsoMatchedYear: false,
+              matchedChars: curChar.matchedChars,
+            },
+          });
+        } else if (company.hasOldName) {
+          const oldChar = scoreCharacterMatch(query.compactCore, company, false);
+          if (oldChar) {
+            upsertBest({
+              company,
+              score: oldChar.score,
+              matchMeta: {
+                primaryField: 'old_name',
+                matchKind: 'fuzzy',
+                matchedTerms: [],
+                corrections: [],
+                alsoMatchedState: false,
+                alsoMatchedYear: false,
+                matchedChars: oldChar.matchedChars,
+              },
+            });
+          }
+        }
+      }
+    }
   }
 
   let candidates = Array.from(resultMap.values());
 
   if (!query.isEmpty && candidates.length > 0) {
     const maxScore = Math.max(...candidates.map((c) => c.score));
-    if (maxScore >= 520) {
+    if (maxScore >= 650) {
       candidates = candidates.filter(
         (c) => c.score >= 460 || (c.matchMeta.primaryField === 'old_name' && c.score >= 380)
       );
     } else if (maxScore >= 400) {
-      candidates = candidates.filter((c) => c.score >= 330);
+      // Preserve strong character-based fallback matches strictly beneath exact/prefix/substring/Fuse hits
+      candidates = candidates.filter(
+        (c) => c.score >= 330 || Boolean(c.matchMeta.matchedChars && c.score >= 285)
+      );
     }
   }
 
