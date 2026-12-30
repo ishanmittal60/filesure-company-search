@@ -307,4 +307,92 @@ describe('Company Search Engine (Deterministic + Fuse.js)', () => {
     expect(unknown.results).toHaveLength(0);
     expect(unknown.suggestions.length).toBeGreaterThan(0);
   });
+
+  it('matches non-prefix substrings anywhere inside company names (rohan -> Aarohan, etc.)', () => {
+    const requiredCases: Array<[string, string]> = [
+      ['rohan', 'Aarohan'],
+      ['aaroh', 'Aarohan'],
+      ['aarohan', 'Aarohan'],
+      ['chandika', 'Chandika Textiles Private Limited'],
+      ['textiles', 'Chandika Textiles Private Limited'],
+      ['textile', 'Chandika Textiles Private Limited'],
+      ['chandika textiles', 'Chandika Textiles Private Limited'],
+      ['nilgirica', 'Nilgirica Foods Limited'],
+      ['foods', 'Nilgirica Foods Limited'],
+      ['nilgirica foods', 'Nilgirica Foods Limited'],
+      ['nilgirica food', 'Nilgirica Foods Limited'],
+      ['nilgirika', 'Nilgirica Foods Limited'],
+    ];
+
+    for (const [query, expected] of requiredCases) {
+      const res = searchCompanies(dataset, query, DEFAULT_FILTERS);
+      expect(res.results.length, `Expected results for "${query}"`).toBeGreaterThan(0);
+      expect(
+        res.results.some((r) => r.company.name.toLowerCase().includes(expected.toLowerCase())),
+        `Expected "${expected}" in results for "${query}"`
+      ).toBe(true);
+    }
+
+    // "rohan" must match deterministically as a substring (not mislabeled as a typo)
+    const rohan = searchCompanies(dataset, 'rohan', DEFAULT_FILTERS);
+    expect(rohan.results[0].company.name).toContain('Aarohan');
+    expect(rohan.results[0].matchMeta.matchKind).toBe('partial');
+    expect(rohan.results[0].matchMeta.matchedTerms).toContain('rohan');
+
+    // Other mid-word substrings across companies.csv
+    const midWordCases: Array<[string, string]> = [
+      ['girica', 'Nilgirica'],
+      ['deep', 'Yashodeep'],
+      ['peak', 'Bluepeak'],
+      ['line', 'Everline'],
+      ['field', 'Lotusfield'],
+      ['brooke', 'Westbrooke'],
+      ['giri', 'Devgiri'],
+      ['dika', 'Chandika'],
+      ['yani', 'Indrayani'],
+    ];
+    for (const [query, expected] of midWordCases) {
+      const res = searchCompanies(dataset, query, DEFAULT_FILTERS);
+      expect(
+        res.results.some((r) => r.company.name.toLowerCase().includes(expected.toLowerCase())),
+        `Expected "${expected}" for substring "${query}"`
+      ).toBe(true);
+    }
+
+    // Ranking order check: exact/starts-with outranks mid-word substring
+    const exactMatch = searchCompanies(dataset, 'Nilgirica Foods Limited', DEFAULT_FILTERS);
+    const startsWith = searchCompanies(dataset, 'aaroh', DEFAULT_FILTERS);
+    const midSub = searchCompanies(dataset, 'rohan', DEFAULT_FILTERS);
+    expect(exactMatch.results[0].score).toBeGreaterThan(startsWith.results[0].score);
+    expect(startsWith.results[0].score).toBeGreaterThan(midSub.results[0].score);
+
+    // 2-char substring matching (e.g. "pe" -> Bluepeak) with starts-with strictly preferred over substrings
+    const pe = searchCompanies(dataset, 'pe', DEFAULT_FILTERS);
+    expect(pe.results.length).toBeGreaterThan(0);
+    expect(pe.results.some((r) => r.company.name.includes('Bluepeak'))).toBe(true);
+
+    const ch = searchCompanies(dataset, 'ch', DEFAULT_FILTERS);
+    const chFirstStarts = ch.results.find((r) => r.company.name.toLowerCase().startsWith('ch'));
+    const chSecondaryPrefix = ch.results.find(
+      (r) => !r.company.name.toLowerCase().startsWith('ch') && r.company.coreTokens.slice(1).some((t) => t.startsWith('ch'))
+    );
+    const chSubstringOnly = ch.results.find(
+      (r) => !r.company.coreTokens.some((t) => t.startsWith('ch'))
+    );
+    expect(chFirstStarts).toBeDefined();
+    expect(chSecondaryPrefix).toBeDefined();
+    expect(chFirstStarts!.score).toBeGreaterThan(chSecondaryPrefix!.score);
+    if (chSubstringOnly) {
+      expect(chSecondaryPrefix!.score).toBeGreaterThan(chSubstringOnly.score);
+    }
+
+    const lo = searchCompanies(dataset, 'lo', DEFAULT_FILTERS);
+    const loFirstStarts = lo.results.find((r) => r.company.name.toLowerCase().startsWith('lo'));
+    const loSecondary = lo.results.find(
+      (r) => !r.company.name.toLowerCase().startsWith('lo') && r.company.coreTokens.slice(1).some((t) => t.startsWith('lo'))
+    );
+    expect(loFirstStarts).toBeDefined();
+    expect(loSecondary).toBeDefined();
+    expect(loFirstStarts!.score).toBeGreaterThan(loSecondary!.score);
+  });
 });

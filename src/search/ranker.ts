@@ -240,12 +240,22 @@ function evaluateExactOrPrefix(
 
   if (qTokens.length === 0) return null;
 
-  // 5. Clean single-character query handling (e.g. "B" matches "Bluepeak...")
+  // 5. Clean single-character query handling: prefer word-1 starts-with, then any word starts-with
   if (qTokens.length === 1 && qTokens[0].length === 1 && query.cinFragments.length === 0) {
     const ch = qTokens[0];
     if (targetCoreTokens.length > 0 && targetCoreTokens[0].startsWith(ch)) {
       return {
-        score: 520 + fieldOffset,
+        score: 545 + fieldOffset,
+        kind: 'prefix',
+        matchedTerms: [ch],
+        corrections: [],
+        alsoMatchedState: false,
+        alsoMatchedYear: false,
+      };
+    }
+    if (targetCoreTokens.slice(1).some((t) => t.startsWith(ch))) {
+      return {
+        score: 515 + fieldOffset,
         kind: 'prefix',
         matchedTerms: [ch],
         corrections: [],
@@ -256,11 +266,15 @@ function evaluateExactOrPrefix(
     return null;
   }
 
-  // 6. All query tokens match target via exact or prefix (handles reordering, qualifiers, mixed CIN)
+  // 6. All query tokens match target via exact, prefix, or substring (2+ chars, e.g. "pe" in "bluepeak", "rohan" in "aarohan")
   const usedIndices = new Set<number>();
   const matchedTerms: string[] = [];
   let matchedNameTokens = 0;
   let allExact = true;
+  let anyPrefix = false;
+  let anySubstring = false;
+  let anyFirstWordPrefix = false;
+  let firstSubstringPos = -1;
   let alsoMatchedState = false;
   let alsoMatchedYear = false;
 
@@ -271,19 +285,36 @@ function evaluateExactOrPrefix(
       continue;
     }
 
+    // Priority within token matching: exact -> prefix -> substring (2+ chars)
     let bestIdx = targetCoreTokens.findIndex((t, i) => !usedIndices.has(i) && t === qTok);
-    let isExactTok = bestIdx !== -1;
+    let tokKind: 'exact' | 'prefix' | 'substring' | 'none' = bestIdx !== -1 ? 'exact' : 'none';
 
     if (bestIdx === -1 && qTok.length >= 2) {
       bestIdx = targetCoreTokens.findIndex((t, i) => !usedIndices.has(i) && t.startsWith(qTok));
-      isExactTok = false;
+      if (bestIdx !== -1) tokKind = 'prefix';
+    }
+
+    if (bestIdx === -1 && qTok.length >= 2) {
+      bestIdx = targetCoreTokens.findIndex((t, i) => !usedIndices.has(i) && t.includes(qTok));
+      if (bestIdx !== -1) tokKind = 'substring';
     }
 
     if (bestIdx !== -1) {
       usedIndices.add(bestIdx);
       matchedNameTokens += 1;
-      matchedTerms.push(isExactTok ? targetCoreTokens[bestIdx] : qTok);
-      if (!isExactTok) allExact = false;
+      matchedTerms.push(tokKind === 'exact' ? targetCoreTokens[bestIdx] : qTok);
+      if (tokKind === 'prefix') {
+        allExact = false;
+        anyPrefix = true;
+        if (bestIdx === 0) anyFirstWordPrefix = true;
+      } else if (tokKind === 'substring') {
+        allExact = false;
+        anySubstring = true;
+        const pos = targetCore.indexOf(qTok);
+        if (pos !== -1 && (firstSubstringPos === -1 || pos < firstSubstringPos)) {
+          firstSubstringPos = pos;
+        }
+      }
       continue;
     }
 
@@ -301,20 +332,30 @@ function evaluateExactOrPrefix(
 
   if (matchedNameTokens === 0) return null;
 
+  // Strict ranking order:
+  // exact name > starts-with query (word 1) > exact token > secondary-word prefix > substring (earlier pos wins)
   const isPrefixStart = query.core.length >= 2 && targetCore.startsWith(query.core);
   const phraseBoost = query.core.length >= 3 && targetCore.includes(query.core) ? 25 : 0;
   const cinFragBoost = query.cinFragments.length > 0 ? 120 : 0;
-  const baseScore = allExact
-    ? isPrefixStart
-      ? 610
-      : 580
-    : isPrefixStart
-      ? 575
-      : 540;
+  // Earlier substring matches rank slightly higher (e.g. "Bluepeak" before "Yashodeep" for "ep" if both matched)
+  const positionBonus =
+    anySubstring && firstSubstringPos >= 0 ? Math.max(0, 12 - Math.min(12, firstSubstringPos)) : 0;
+
+  let baseScore: number;
+  if (allExact) {
+    baseScore = isPrefixStart ? 610 : 580;
+  } else if (anySubstring) {
+    baseScore = 475 + positionBonus;
+  } else {
+    baseScore = isPrefixStart || anyFirstWordPrefix ? 575 : 540;
+  }
+
+  const kind: DeterministicEval['kind'] =
+    isPrefixStart && !anySubstring && (anyPrefix || allExact) ? 'prefix' : 'partial';
 
   return {
     score: baseScore + fieldOffset + suffixBonus + stateBonus + yearBonus + phraseBoost + cinFragBoost,
-    kind: isPrefixStart || !allExact ? 'prefix' : 'partial',
+    kind,
     matchedTerms: Array.from(new Set(matchedTerms)),
     corrections: [],
     alsoMatchedState,
@@ -413,6 +454,10 @@ function extractFuzzyMeta(
     }
     const prefix = targetCoreTokens.find((t) => t.startsWith(qTok));
     if (prefix) {
+      matchedTerms.push(qTok);
+      continue;
+    }
+    if (qTok.length >= 2 && targetCoreTokens.some((t) => t.includes(qTok))) {
       matchedTerms.push(qTok);
       continue;
     }

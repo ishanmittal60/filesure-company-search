@@ -8,6 +8,7 @@ const LEGAL_STOPWORDS = new Set([
   'pvt',
   'limited',
   'ltd',
+  'llp',
   'india',
   'ind',
   'co',
@@ -144,12 +145,12 @@ export function analyzeQuery(raw: string): AnalyzedQuery {
   const cinFragments =
     !isCinLike && tokens.length > 1
       ? tokens
-          .map((t) => t.toUpperCase())
-          .filter((t) => {
-            if (isYearToken(t)) return false;
-            const digits = (t.match(/\d/g) ?? []).length;
-            return digits >= 4 && /^[A-Z0-9]+$/.test(t);
-          })
+        .map((t) => t.toUpperCase())
+        .filter((t) => {
+          if (isYearToken(t)) return false;
+          const digits = (t.match(/\d/g) ?? []).length;
+          return digits >= 4 && /^[A-Z0-9]+$/.test(t);
+        })
       : [];
 
   return {
